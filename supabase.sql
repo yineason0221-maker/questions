@@ -1,12 +1,13 @@
--- 冷凍年菜喜好調查：資料表 + RPC
--- 在 Supabase Dashboard → SQL Editor 貼上整段執行一次即可。
+-- 冷凍年菜喜好調查：資料表 + RPC（匿名填寫、有名額上限）
+-- 在 Supabase Dashboard → SQL Editor 貼上整段執行，可重複執行。
+-- 名額上限改 public.max_responses() 裡的數字即可（目前 20 份）。
 
 create extension if not exists pgcrypto;
 
 create table if not exists public.responses (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
-  session_id uuid not null unique,
+  session_id uuid not null,
   ratings_count integer not null default 0
 );
 
@@ -19,15 +20,42 @@ create table if not exists public.ratings (
 
 create index if not exists ratings_dish_id_idx on public.ratings (dish_id);
 
+-- 從舊版（Google 登入）升級時，移除不需要的欄位，session_id 重新做唯一鍵。
+alter table public.responses drop column if exists user_id;
+alter table public.responses drop column if exists email;
+create unique index if not exists responses_session_id_key on public.responses (session_id);
+
 alter table public.responses enable row level security;
 alter table public.ratings enable row level security;
 
--- 前端只能透過下面的 RPC 寫入，不能直接讀寫資料表。
+-- 前端一律走 RPC，不能直接讀寫資料表。
 revoke all on public.responses from anon, authenticated;
 revoke all on public.ratings from anon, authenticated;
 
+-- 名額上限：改這裡的數字就能調整收幾份。
+create or replace function public.max_responses()
+returns integer
+language sql
+immutable
+as $$ select 20::integer $$;
+
+-- 目前收了幾份／上限多少，讓問卷頁與結果頁都能顯示。
+create or replace function public.survey_status()
+returns jsonb
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select jsonb_build_object(
+    'count', (select count(*) from public.responses),
+    'max', public.max_responses()
+  );
+$$;
+
+-- 送出問卷：額滿就拒絕；同一個瀏覽器重送只算一次。
 create or replace function public.submit_survey(payload jsonb)
-returns void
+returns jsonb
 language plpgsql
 security definer
 set search_path = public
@@ -36,7 +64,12 @@ declare
   v_session uuid;
   v_response uuid;
   v_count integer;
+  v_total integer;
+  v_max integer := public.max_responses();
 begin
+  -- 同時多人送出時排隊，避免超過上限。
+  perform pg_advisory_xact_lock(918273645);
+
   if payload is null or jsonb_typeof(payload) <> 'object' then
     raise exception 'invalid payload';
   end if;
@@ -56,14 +89,23 @@ begin
     raise exception 'invalid ratings count';
   end if;
 
+  select id into v_response from public.responses where session_id = v_session;
+  if v_response is not null then
+    return jsonb_build_object('status', 'duplicate', 'count', (select count(*) from public.responses), 'max', v_max);
+  end if;
+
+  select count(*) into v_total from public.responses;
+  if v_total >= v_max then
+    return jsonb_build_object('status', 'full', 'count', v_total, 'max', v_max);
+  end if;
+
   insert into public.responses (session_id, ratings_count)
   values (v_session, v_count)
   on conflict (session_id) do nothing
   returning id into v_response;
 
-  -- 同一個瀏覽器 session 重送時直接忽略，避免重複計算。
   if v_response is null then
-    return;
+    return jsonb_build_object('status', 'duplicate', 'count', (select count(*) from public.responses), 'max', v_max);
   end if;
 
   insert into public.ratings (response_id, dish_id, stars)
@@ -74,9 +116,12 @@ begin
   update public.responses
   set ratings_count = (select count(*) from public.ratings where response_id = v_response)
   where id = v_response;
+
+  return jsonb_build_object('status', 'ok', 'count', v_total + 1, 'max', v_max);
 end;
 $$;
 
+-- 統計結果：公開可讀。
 create or replace function public.dish_stats()
 returns table (
   dish_id text,
@@ -107,7 +152,10 @@ as $$
 $$;
 
 revoke all on function public.submit_survey(jsonb) from public;
-grant execute on function public.submit_survey(jsonb) to anon;
+grant execute on function public.submit_survey(jsonb) to anon, authenticated;
+
+revoke all on function public.survey_status() from public;
+grant execute on function public.survey_status() to anon, authenticated;
 
 revoke all on function public.dish_stats() from public;
-grant execute on function public.dish_stats() to anon;
+grant execute on function public.dish_stats() to anon, authenticated;

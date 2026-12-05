@@ -262,6 +262,7 @@ button { font: inherit; }
 .hint { margin-top: 18px; font-size: 13px; color: var(--muted); }
 .hint.warn { color: #f0b13f; }
 
+
 .hp {
   position: absolute;
   left: -9999px;

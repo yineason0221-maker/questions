@@ -10,6 +10,7 @@
   var app = document.getElementById("app");
   var submitting = false;
   var notice = "";
+  var status = null; // { count, max } 來自 survey_status()
 
   var state = loadState();
 
@@ -68,30 +69,49 @@
     return !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY;
   }
 
+  function isFull() {
+    return !!(status && status.max && status.count >= status.max);
+  }
+
   function render() {
-    if (state.done) return renderDone();
+    if (state.done) return renderDone(false);
+    if (isFull()) return renderFull();
     if (state.stage < 0 || state.stage >= CATS.length) return renderIntro();
     renderStage();
+  }
+
+  function quotaText() {
+    if (!status) return "";
+    var left = Math.max(0, status.max - status.count);
+    return "已收 " + status.count + " / " + status.max + " 份，還有 " + left + " 個名額。";
+  }
+
+  function catList() {
+    return '<ul class="cat-list">' +
+      CATS.map(function (c, i) {
+        return '<li><span class="num">' + (i + 1) + '</span><span>' + esc(c.name) +
+          '</span><span class="muted">' + c.dishes.length + ' 道</span></li>';
+      }).join("") +
+    '</ul>';
   }
 
   function renderIntro() {
     app.innerHTML =
       '<div class="shell">' +
-        '<header class="topbar"><span class="brand">年菜喜好調查</span><span class="step">共 ' + CATS.length + ' 個階段</span></header>' +
+        '<header class="topbar"><span class="brand">年菜喜好調查</span>' +
+          '<span class="step">共 ' + CATS.length + ' 個階段</span></header>' +
         '<main class="intro">' +
           '<p class="eyebrow">1～5 顆星</p>' +
           '<h1>' + esc(survey.title) + '</h1>' +
           '<p class="lede">' + esc(survey.subtitle) + '</p>' +
-          '<ul class="cat-list">' +
-            CATS.map(function (c, i) {
-              return '<li><span class="num">' + (i + 1) + '</span><span>' + esc(c.name) +
-                '</span><span class="muted">' + c.dishes.length + ' 道</span></li>';
-            }).join("") +
-          '</ul>' +
+          catList() +
           '<button class="btn primary" id="start">開始評分</button>' +
           (missingConfig()
-            ? '<p class="hint warn">展示模式：尚未在 config.js 填入 Supabase 網址與 anon key，最後無法送出。</p>'
-            : '<p class="hint">評分會先存在這台裝置，送出後才寫入資料庫。</p>') +
+            ? '<p class="hint warn">展示模式：尚未在 config.js 填入 Supabase 網址與 key，最後無法送出。</p>'
+            : '<p class="hint">' +
+                (quotaText() || "評分會先存在這台裝置，送出後才寫入資料庫。") +
+                '<br>同一個瀏覽器只能送出一份。' +
+              '</p>') +
         '</main>' +
       '</div>';
   }
@@ -146,17 +166,34 @@
       '</div>';
   }
 
-  function renderDone() {
+  function renderDone(duplicate) {
     app.innerHTML =
       '<div class="shell">' +
         '<main class="done">' +
           '<div class="check">✓</div>' +
-          '<h1>已收到你的評分</h1>' +
-          '<p class="lede">謝謝你，結果會彙整在另一個頁面。</p>' +
+          '<h1>' + (duplicate ? "這個瀏覽器已經送出過了" : "已收到你的評分") + '</h1>' +
+          '<p class="lede">' + (duplicate
+            ? "一份問卷只收一次，所以不需要再填。"
+            : "謝謝你，結果會彙整在另一個頁面。") + '</p>' +
           (cfg.RESULTS_URL
             ? '<a class="btn primary" href="' + esc(cfg.RESULTS_URL) + '">查看目前結果</a>'
             : "") +
-          '<button class="btn ghost" id="again">再填一次</button>' +
+        '</main>' +
+      '</div>';
+  }
+
+  function renderFull() {
+    app.innerHTML =
+      '<div class="shell">' +
+        '<main class="done">' +
+          '<div class="check">✓</div>' +
+          '<h1>問卷已額滿</h1>' +
+          '<p class="lede">' + (status
+            ? "已經收到 " + status.count + " / " + status.max + " 份回覆，謝謝大家。"
+            : "名額已滿，謝謝大家。") + '</p>' +
+          (cfg.RESULTS_URL
+            ? '<a class="btn primary" href="' + esc(cfg.RESULTS_URL) + '">查看結果</a>'
+            : "") +
         '</main>' +
       '</div>';
   }
@@ -190,6 +227,12 @@
     window.scrollTo(0, 0);
   }
 
+  function applyStatus(data) {
+    if (data && typeof data.count === "number" && typeof data.max === "number") {
+      status = { count: data.count, max: data.max };
+    }
+  }
+
   function submit() {
     if (submitting) return;
     if (!allDone()) {
@@ -198,7 +241,7 @@
       return;
     }
     if (missingConfig()) {
-      notice = "尚未設定 Supabase：請在 config.js 填入 SUPABASE_URL 與 SUPABASE_ANON_KEY。";
+      notice = "尚未設定 Supabase：請在 config.js 填入 SUPABASE_URL 與 key。";
       render();
       return;
     }
@@ -235,9 +278,22 @@
           throw new Error(text || ("HTTP " + res.status));
         });
       }
+      return res.json();
+    }).then(function (data) {
+      applyStatus(data);
+      if (data && data.status === "full") {
+        renderFull();
+        return;
+      }
+      if (data && data.status === "duplicate") {
+        state.done = true;
+        save();
+        renderDone(true);
+        return;
+      }
       state.done = true;
       save();
-      render();
+      renderDone(false);
       window.scrollTo(0, 0);
     }).catch(function (err) {
       notice = "送出失敗：" + (err && err.message ? err.message : "請稍後再試");
@@ -245,6 +301,24 @@
     }).then(function () {
       submitting = false;
     });
+  }
+
+  function loadStatus() {
+    if (missingConfig()) return;
+    fetch(cfg.SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/rpc/survey_status", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: cfg.SUPABASE_ANON_KEY,
+        Authorization: "Bearer " + cfg.SUPABASE_ANON_KEY
+      },
+      body: "{}"
+    }).then(function (res) {
+      return res.ok ? res.json() : null;
+    }).then(function (data) {
+      applyStatus(data);
+      render();
+    }).catch(function () { /* 讀不到名額就照常讓人填，送出時由資料庫把關 */ });
   }
 
   app.addEventListener("click", function (event) {
@@ -269,31 +343,25 @@
       return;
     }
 
-    if (event.target.id === "start") {
+    var id = event.target.id;
+
+    if (id === "start") {
       state.stage = 0;
       notice = "";
       save();
       render();
       window.scrollTo(0, 0);
-    } else if (event.target.id === "back") {
+    } else if (id === "back") {
       state.stage = Math.max(-1, state.stage - 1);
       notice = "";
       save();
       render();
       window.scrollTo(0, 0);
-    } else if (event.target.id === "next") {
+    } else if (id === "next") {
       nextStage();
-    } else if (event.target.id === "again") {
-      state.sessionId = newSessionId();
-      state.ratings = {};
-      state.stage = -1;
-      state.done = false;
-      notice = "";
-      save();
-      render();
-      window.scrollTo(0, 0);
     }
   });
 
   render();
+  loadStatus();
 })();
