@@ -54,7 +54,12 @@ as $$
 $$;
 
 -- 送出問卷：額滿就拒絕；同一個瀏覽器重送只算一次。
-create or replace function public.submit_survey(payload jsonb)
+-- 舊版回傳 void、新版回傳 jsonb，回傳型別不同不能 create or replace，所以先 drop。
+drop function if exists public.submit_survey(jsonb);
+-- 舊版（Google 登入）用的函式，現在不需要了。
+drop function if exists public.has_submitted();
+
+create function public.submit_survey(payload jsonb)
 returns jsonb
 language plpgsql
 security definer

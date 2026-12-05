@@ -273,12 +273,16 @@
         payload: { session_id: state.sessionId, ratings: state.ratings }
       })
     }).then(function (res) {
-      if (!res.ok) {
-        return res.text().then(function (text) {
-          throw new Error(text || ("HTTP " + res.status));
-        });
-      }
-      return res.json();
+      return res.text().then(function (text) {
+        if (!res.ok) throw new Error(text || ("HTTP " + res.status));
+        // 舊版 submit_survey() 回傳 void，所以是 204 空內容：視為成功，但沒有名額資訊。
+        if (!text) return null;
+        try {
+          return JSON.parse(text);
+        } catch (e) {
+          return null;
+        }
+      });
     }).then(function (data) {
       applyStatus(data);
       if (data && data.status === "full") {
