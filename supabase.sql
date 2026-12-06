@@ -23,6 +23,8 @@ create index if not exists ratings_dish_id_idx on public.ratings (dish_id);
 -- 從舊版（Google 登入）升級時，移除不需要的欄位，session_id 重新做唯一鍵。
 alter table public.responses drop column if exists user_id;
 alter table public.responses drop column if exists email;
+-- 填寫者自己輸入的名稱（舊資料沒有名稱，顯示為匿名）。
+alter table public.responses add column if not exists display_name text;
 create unique index if not exists responses_session_id_key on public.responses (session_id);
 
 alter table public.responses enable row level security;
@@ -67,6 +69,7 @@ set search_path = public
 as $$
 declare
   v_session uuid;
+  v_name text;
   v_response uuid;
   v_count integer;
   v_total integer;
@@ -84,6 +87,12 @@ begin
   exception when others then
     raise exception 'invalid session_id';
   end;
+
+  v_name := nullif(btrim(regexp_replace(coalesce(payload->>'name', ''), '\s+', ' ', 'g')), '');
+  if v_name is null then
+    raise exception 'name required';
+  end if;
+  v_name := left(v_name, 40);
 
   if jsonb_typeof(payload->'ratings') <> 'object' then
     raise exception 'ratings required';
@@ -104,8 +113,8 @@ begin
     return jsonb_build_object('status', 'full', 'count', v_total, 'max', v_max);
   end if;
 
-  insert into public.responses (session_id, ratings_count)
-  values (v_session, v_count)
+  insert into public.responses (session_id, display_name, ratings_count)
+  values (v_session, v_name, v_count)
   on conflict (session_id) do nothing
   returning id into v_response;
 
@@ -156,6 +165,32 @@ as $$
   group by r.dish_id;
 $$;
 
+-- 誰選了什麼：每份回覆的名稱 + 逐道星數，公開可讀。
+create or replace function public.response_details()
+returns jsonb
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select coalesce(jsonb_agg(item order by created_at desc), '[]'::jsonb)
+  from (
+    select
+      resp.created_at as created_at,
+      jsonb_build_object(
+        'name', coalesce(nullif(btrim(resp.display_name), ''), '匿名'),
+        'created_at', resp.created_at,
+        'ratings', coalesce(
+          jsonb_object_agg(r.dish_id, r.stars) filter (where r.dish_id is not null),
+          '{}'::jsonb
+        )
+      ) as item
+    from public.responses resp
+    left join public.ratings r on r.response_id = resp.id
+    group by resp.id, resp.display_name, resp.created_at
+  ) t;
+$$;
+
 revoke all on function public.submit_survey(jsonb) from public;
 grant execute on function public.submit_survey(jsonb) to anon, authenticated;
 
@@ -164,3 +199,6 @@ grant execute on function public.survey_status() to anon, authenticated;
 
 revoke all on function public.dish_stats() from public;
 grant execute on function public.dish_stats() to anon, authenticated;
+
+revoke all on function public.response_details() from public;
+grant execute on function public.response_details() to anon, authenticated;

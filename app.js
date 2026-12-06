@@ -28,13 +28,14 @@
       if (raw && raw.sessionId && raw.ratings && typeof raw.ratings === "object") {
         return {
           sessionId: raw.sessionId,
+          name: typeof raw.name === "string" ? raw.name : "",
           ratings: raw.ratings,
           stage: Number.isInteger(raw.stage) ? raw.stage : -1,
           done: !!raw.done
         };
       }
     } catch (e) { /* 忽略毀損的暫存資料 */ }
-    return { sessionId: newSessionId(), ratings: {}, stage: -1, done: false };
+    return { sessionId: newSessionId(), name: "", ratings: {}, stage: -1, done: false };
   }
 
   function save() {
@@ -76,7 +77,7 @@
   function render() {
     if (state.done) return renderDone(false);
     if (isFull()) return renderFull();
-    if (state.stage < 0 || state.stage >= CATS.length) return renderIntro();
+    if (!state.name || state.stage < 0 || state.stage >= CATS.length) return renderIntro();
     renderStage();
   }
 
@@ -90,7 +91,7 @@
     return '<ul class="cat-list">' +
       CATS.map(function (c, i) {
         return '<li><span class="num">' + (i + 1) + '</span><span>' + esc(c.name) +
-          '</span><span class="muted">' + c.dishes.length + ' 道</span></li>';
+          '</span><span class="muted">' + c.dishes.length + ' 道 · 選 ' + (c.pick || 1) + '</span></li>';
       }).join("") +
     '</ul>';
   }
@@ -105,6 +106,9 @@
           '<h1>' + esc(survey.title) + '</h1>' +
           '<p class="lede">' + esc(survey.subtitle) + '</p>' +
           catList() +
+          '<label class="name-label" for="name">你的名稱</label>' +
+          '<input class="name-input" id="name" type="text" maxlength="40" autocomplete="nickname" placeholder="例如：王小明" value="' + esc(state.name) + '">' +
+          '<p class="hint">名稱會顯示在結果頁的「誰選了什麼」，方便大家對照是誰投的。</p>' +
           '<button class="btn primary" id="start">開始評分</button>' +
           (missingConfig()
             ? '<p class="hint warn">展示模式：尚未在 config.js 填入 Supabase 網址與 key，最後無法送出。</p>'
@@ -112,6 +116,7 @@
                 (quotaText() || "評分會先存在這台裝置，送出後才寫入資料庫。") +
                 '<br>同一個瀏覽器只能送出一份。' +
               '</p>') +
+          (notice ? '<p class="notice" role="alert">' + esc(notice) + '</p>' : "") +
         '</main>' +
       '</div>';
   }
@@ -153,6 +158,7 @@
           '<p class="eyebrow">' + esc(cat.name) + '</p>' +
           '<h1>' + esc(cat.name) + '</h1>' +
           '<p class="lede">' + esc(cat.note || "") + '</p>' +
+          '<p class="pick-badge">此階段最後從 ' + cat.dishes.length + ' 道中選 <b>' + (cat.pick || 1) + '</b> 道</p>' +
           '<div class="grid">' + cat.dishes.map(dishCard).join("") + '</div>' +
         '</main>' +
         '<input class="hp" type="text" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">' +
@@ -270,7 +276,7 @@
         Authorization: "Bearer " + cfg.SUPABASE_ANON_KEY
       },
       body: JSON.stringify({
-        payload: { session_id: state.sessionId, ratings: state.ratings }
+        payload: { session_id: state.sessionId, name: state.name, ratings: state.ratings }
       })
     }).then(function (res) {
       return res.text().then(function (text) {
@@ -350,7 +356,15 @@
     var id = event.target.id;
 
     if (id === "start") {
-      state.stage = 0;
+      var nameInput = document.getElementById("name");
+      var name = nameInput ? nameInput.value.trim().replace(/\s+/g, " ") : state.name;
+      if (!name) {
+        notice = "請先輸入你的名稱，結果頁才知道這份是誰選的。";
+        render();
+        return;
+      }
+      state.name = name.slice(0, 40);
+      state.stage = Math.max(0, state.stage);
       notice = "";
       save();
       render();

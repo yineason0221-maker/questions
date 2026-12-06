@@ -5,6 +5,7 @@ window.SURVEY = {
     {
       id: "hotpot",
       name: "鍋物湯品",
+      pick: 1,
       note: "整鍋上桌的湯底：羊肉爐、酸白菜鍋、雞湯、酸菜魚與羹湯。",
       dishes: [
         { id: "mutton-hotpot", name: "紅燒羊肉爐", img: "images/mutton-hotpot.webp" },
@@ -18,6 +19,7 @@ window.SURVEY = {
     {
       id: "meat",
       name: "肉類主菜",
+      pick: 2,
       note: "配白飯的功夫菜：雞、豬、排骨與腸旺。",
       dishes: [
         { id: "huadiao-chicken-pot", name: "花雕雞鍋", img: "images/huadiao-chicken-pot.webp" },
@@ -33,6 +35,7 @@ window.SURVEY = {
     {
       id: "seafood",
       name: "海鮮料理",
+      pick: 1,
       note: "蛤與蝦的熱炒、藥膳與醉蝦。",
       dishes: [
         { id: "three-cup-clams", name: "三杯炒花蛤", img: "images/three-cup-clams.webp" },
@@ -44,6 +47,7 @@ window.SURVEY = {
     {
       id: "cold",
       name: "冷盤雞鴨",
+      pick: 2,
       note: "退冰就能上桌的醉雞、醉鵝。",
       dishes: [
         { id: "shaoxing-chicken", name: "紹興醉雞腿", img: "images/shaoxing-chicken.webp" },
@@ -54,6 +58,7 @@ window.SURVEY = {
     {
       id: "fried",
       name: "炸物點心",
+      pick: 3,
       note: "氣炸或油炸的鹹點與甜點。",
       dishes: [
         { id: "shrimp-cutlet", name: "花枝蝦排（12塊/540g）", img: "images/shrimp-cutlet.webp" },
@@ -68,6 +73,7 @@ window.SURVEY = {
     {
       id: "veg",
       name: "主食・蔬食配菜",
+      pick: 1,
       note: "荷葉糯米雞，以及平衡整桌油膩的蔬菜與菇類。",
       dishes: [
         { id: "sesame-glutinous-chicken", name: "麻油荷葉糯米雞", img: "images/sesame-glutinous-chicken.webp" },
