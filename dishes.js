@@ -47,7 +47,7 @@ window.SURVEY = {
     {
       id: "cold",
       name: "冷盤雞鴨",
-      pick: 2,
+      pick: 1,
       note: "退冰就能上桌的醉雞、醉鵝。",
       dishes: [
         { id: "shaoxing-chicken", name: "紹興醉雞腿", img: "images/shaoxing-chicken.webp" },
@@ -73,7 +73,7 @@ window.SURVEY = {
     {
       id: "veg",
       name: "主食・蔬食配菜",
-      pick: 1,
+      pick: 3,
       note: "荷葉糯米雞，以及平衡整桌油膩的蔬菜與菇類。",
       dishes: [
         { id: "sesame-glutinous-chicken", name: "麻油荷葉糯米雞", img: "images/sesame-glutinous-chicken.webp" },
